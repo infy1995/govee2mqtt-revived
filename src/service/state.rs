@@ -7,6 +7,7 @@ use crate::lan_api::{
 use crate::platform_api::{
     rate_limit_of, DeviceCapability, DeviceType, GoveeApiClient, MusicModeSettings,
 };
+use crate::service::account_login::AccountLogin;
 use crate::service::coordinator::Coordinator;
 use crate::service::device::Device;
 use crate::service::hass::{topic_safe_id, HassClient};
@@ -57,6 +58,7 @@ pub struct State {
     platform_client: Mutex<Option<GoveeApiClient>>,
     platform_poll_backoff: Mutex<PollBackoff>,
     undoc_client: Mutex<Option<GoveeUndocumentedApi>>,
+    account_login: AccountLogin,
     iot_client: Mutex<Option<IotClient>>,
     hass_client: Mutex<Option<HassClient>>,
     hass_discovery_prefix: Mutex<String>,
@@ -354,6 +356,11 @@ impl State {
 
     pub async fn set_undoc_client(&self, client: GoveeUndocumentedApi) {
         self.undoc_client.lock().await.replace(client);
+    }
+
+    /// Where the Govee account sign-in stands
+    pub fn account_login(&self) -> &AccountLogin {
+        &self.account_login
     }
 
     #[allow(dead_code)]
