@@ -2222,6 +2222,25 @@ impl State {
         music_color: Option<DeviceColor>,
     ) -> anyhow::Result<()> {
         // TODO: some plumbing to maintain offline scene controls for preferred-LAN control
+        if device.scene_goes_over_lan_first(scene) {
+            if let Some(lan_dev) = &device.lan_device {
+                log::info!("Using LAN API to set {device} to scene {scene}");
+                match lan_dev.set_scene_by_name(scene).await {
+                    Ok(()) => {
+                        self.device_mut(&device.sku, &device.id)
+                            .await
+                            .set_active_scene(Some(scene));
+                        return Ok(());
+                    }
+                    Err(err) => {
+                        log::info!(
+                            "LAN scene {scene} for {device} failed, using the Platform API: {err:#}"
+                        );
+                    }
+                }
+            }
+        }
+
         let avoid_platform_api = device.avoid_platform_api();
 
         if !avoid_platform_api {

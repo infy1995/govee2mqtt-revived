@@ -138,5 +138,11 @@ A desk light change during a scene starts that scene again over LAN about a
 second later, from its beginning. A colour zone change or any other command in
 that second cancels the restart.
 
+A scene picked in Home Assistant goes over LAN, where it shows in about a
+second, and the lamp then reports which scene it plays, so its name comes back
+after the lamp is switched off and on. A scene that cannot be sent over LAN
+(not in Govee's scene library, or the library cannot be reached) goes through
+the Platform API instead, as do the `Music:` effects.
+
 See [Configuration → LAN API Control](CONFIG.md#lan-api-control) for all
 available settings.
