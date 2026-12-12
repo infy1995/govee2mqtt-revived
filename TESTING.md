@@ -66,6 +66,13 @@ New in the fourth pre-release:
 | Any device | Open the web page, choose **Report a problem** | Whether the report loads, shows nothing private, and the GitHub page opens filled in |
 | Tap-to-Run shortcuts | Run one | Whether it still works |
 
+New in the forty-second pre-release:
+
+| You have | Try | Tell us |
+|---|---|---|
+| H2800 over the local network | Pick a scene from Home Assistant, then power-cycle the lamp | How long the scene took to show, and whether Home Assistant still shows its name after the power cycle |
+| Another light with the local network turned on | Pick a scene whose name ends in -A or -B | Whether it shows |
+
 New in the forty-first pre-release:
 
 | You have | Try | Tell us |

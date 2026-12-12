@@ -1,5 +1,12 @@
 # Changelog
 
+## Forty-second pre-release
+
+- H2800: scenes are sent over the local network first, with the cloud as the fallback (tried by its author on one lamp)
+- Scene variants such as "Aurora-A" are found over the local network on every light
+
+Details: https://github.com/fleshinachair/govee2mqtt-revived/blob/main/RELEASE_NOTES.md
+
 ## Forty-first pre-release
 
 - H2800: a scene starts again about a second after a desk light change (tried by its author on one lamp)

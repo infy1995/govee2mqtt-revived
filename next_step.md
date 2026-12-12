@@ -15,7 +15,17 @@ mappings come from reading issue text and code, not from reproducing bugs.
 
 ---
 
-## Status: forty-first pre-release
+## Status: forty-second pre-release
+
+On 2026-12-12: merged the first two commits of fork PR 31 (infy1995; H2800
+scenes over the local network first, and the scene variant lookup). The third
+commit (drop duplicate scene names from every effect list) is left out: it
+changes what existing automations pick. PR 31 stays open for it. Open: wez#773
+unread; weekly Watch Extended first run 2026-12-14.
+
+---
+
+## Earlier status: forty-first pre-release
 
 On 2026-12-12: merged fork PR 30 (infy1995; a scene restarts about a second
 after an H2800 desk light change). Open: wez#773 unread; weekly Watch Extended

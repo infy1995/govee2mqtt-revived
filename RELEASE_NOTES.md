@@ -1,4 +1,4 @@
-# Govee to MQTT (Revived): forty-first pre-release
+# Govee to MQTT (Revived): forty-second pre-release
 
 Based on [wez/govee2mqtt](https://github.com/wez/govee2mqtt) `2026.03.25-ab9deb66`.
 
@@ -29,6 +29,26 @@ cannot recover by itself, and relies on being restarted.
 
 References such as `wez#739` are issues and pull requests in
 [wez/govee2mqtt](https://github.com/wez/govee2mqtt).
+
+## New since the forty-first pre-release
+
+* **H2800: scenes are sent over the local network first.** A scene picked
+  through Govee's cloud took 5 to 14 seconds to show, and the lamp then
+  reported a code that names no scene, so Home Assistant forgot the effect
+  after a power cycle. The H2800 now gets its scenes over the local network,
+  where they show in about a second and the lamp reports the scene's own code.
+  Govee's cloud is the fallback, and `Music:` effects still go through it.
+  Tried by its author on one H2800: 93 of its 94 scenes went over the local
+  network, 92 of those came back named correctly, and Fire is refused by the
+  lamp itself, even from the Govee app.
+* **Scene variants such as "Aurora-A" and "Aurora-B" now work over the local
+  network** on every light that falls back to it, not only the H2800. Before,
+  the local lookup could not find a name Home Assistant had been offered.
+  The effect list itself is unchanged. A third part of the same pull request,
+  which would drop duplicate scene names from every light's effect list, is
+  left out on purpose, as it would change what existing automations pick. From
+  [infy1995](https://github.com/infy1995)
+  ([pull request 31](https://github.com/fleshinachair/govee2mqtt-revived/pull/31)).
 
 ## New since the fortieth pre-release
 
