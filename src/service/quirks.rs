@@ -172,6 +172,10 @@ pub struct Quirk {
     /// The device is shown as one light per entry, built on its local
     /// segments and 3-zone toggles. Empty for a device without zone lights.
     pub zone_lights: &'static [ZoneLightSpec],
+    /// If true, an ordinary scene is sent over LAN first when the device is
+    /// reachable there, with the Platform API as the fallback. Only for
+    /// models whose LAN scene frames have been checked on hardware.
+    pub scenes_over_lan_first: bool,
 }
 
 impl Quirk {
@@ -203,6 +207,7 @@ impl Quirk {
             zone_toggles: false,
             hardware_settings: false,
             zone_lights: &[],
+            scenes_over_lan_first: false,
         }
     }
 
@@ -326,6 +331,11 @@ impl Quirk {
 
     pub fn with_hardware_settings(mut self) -> Self {
         self.hardware_settings = true;
+        self
+    }
+
+    pub fn with_scenes_over_lan_first(mut self) -> Self {
+        self.scenes_over_lan_first = true;
         self
     }
 
@@ -557,7 +567,10 @@ fn load_quirks() -> HashMap<String, Quirk> {
             .with_local_segments(LocalSegmentProtocol::RgbicPtReal, 16)
             .with_zone_toggles()
             .with_hardware_settings()
-            .with_zone_lights(H2800_ZONE_LIGHTS),
+            .with_zone_lights(H2800_ZONE_LIGHTS)
+            // Over LAN a scene shows in about a second, and the lamp then
+            // reports its own code, which names it again after a power cycle
+            .with_scenes_over_lan_first(),
         // Lights from the list of LAN API enabled devices
         // at <https://app-h5.govee.com/user-manual/wlan-guide>
         Quirk::lan_api_capable_light("H6072", FLOOR_LAMP),

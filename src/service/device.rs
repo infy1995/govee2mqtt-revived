@@ -909,6 +909,14 @@ impl Device {
         resolve_quirk(&self.sku).map_or(&[], |quirk| quirk.zone_lights)
     }
 
+    /// Whether this scene goes over LAN before the Platform API. `Music:`
+    /// effects carry settings that only the Platform API path sends.
+    pub fn scene_goes_over_lan_first(&self, scene: &str) -> bool {
+        self.lan_device.is_some()
+            && !scene.starts_with("Music: ")
+            && resolve_quirk(&self.sku).is_some_and(|quirk| quirk.scenes_over_lan_first)
+    }
+
     pub fn supports_zone_lights(&self) -> bool {
         !self.zone_lights().is_empty()
     }
@@ -2815,6 +2823,19 @@ mod test {
             }]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn scenes_go_over_lan_first_only_where_flagged() {
+        let mut h2800 = Device::new("H2800", "AA:BB:CC:DD:EE:FF:42:2A");
+        assert!(!h2800.scene_goes_over_lan_first("Neon City"));
+        h2800.set_lan_device(lan_device("H2800"));
+        assert!(h2800.scene_goes_over_lan_first("Neon City"));
+        assert!(!h2800.scene_goes_over_lan_first("Music: Energic"));
+
+        let mut other = Device::new("H6061", "AA:BB:CC:DD:EE:FF:42:2A");
+        other.set_lan_device(lan_device("H6061"));
+        assert!(!other.scene_goes_over_lan_first("Neon City"));
     }
 
     fn lan_device(sku: &str) -> LanDevice {

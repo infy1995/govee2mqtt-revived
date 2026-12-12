@@ -15,7 +15,7 @@ use crate::service::hass::{topic_safe_id, HassClient};
 use crate::service::iot::IotClient;
 use crate::service::poll_backoff::PollBackoff;
 use crate::temperature::{TemperatureScale, TemperatureValue};
-use crate::undoc_api::{DeviceEntry, GoveeUndocumentedApi, LightEffectCategory};
+use crate::undoc_api::{DeviceEntry, GoveeUndocumentedApi, LightEffectCategory, LightEffectEntry};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -2091,11 +2091,39 @@ impl State {
         let Some(lan_dev) = device.lan_device.as_ref() else {
             return Ok(());
         };
-        lan_dev.set_scene_by_name(name).await?;
+        self.send_scene_over_lan(&device, lan_dev, name).await?;
         self.device_mut(&device.sku, &device.id)
             .await
             .set_active_scene(Some(name));
         Ok(())
+    }
+
+    /// Sends a scene over LAN: the library effect that the offered name
+    /// stands for (see `lan_scene_effect`)
+    async fn send_scene_over_lan(
+        &self,
+        device: &Device,
+        lan_dev: &LanDevice,
+        name: &str,
+    ) -> anyhow::Result<()> {
+        let library = GoveeUndocumentedApi::get_scenes_for_device(&device.sku).await?;
+        // A device that avoids the Platform API is offered the library's names
+        let platform_scenes = match (
+            self.get_platform_client().await,
+            device.http_device_info.as_ref(),
+        ) {
+            (Some(client), Some(info)) if !device.avoid_platform_api() => {
+                client.get_scene_caps(info).await.unwrap_or_else(|err| {
+                    log::debug!("Scene list of {device} for LAN: {err:#}");
+                    vec![]
+                })
+            }
+            _ => vec![],
+        };
+        let effect = lan_scene_effect(&library, &platform_scenes, name)
+            .with_context(|| format!("scene {name} has no LAN form for {device}"))?;
+        log::info!("Using LAN API to set {device} to scene {name}");
+        lan_dev.set_scene_effect(name, effect).await
     }
 
     /// Fetches the scene catalog from the Govee API (no caching).
@@ -2222,6 +2250,32 @@ impl State {
         music_color: Option<DeviceColor>,
     ) -> anyhow::Result<()> {
         // TODO: some plumbing to maintain offline scene controls for preferred-LAN control
+        if device.scene_goes_over_lan_first(scene) {
+            if let Some(lan_dev) = &device.lan_device {
+                let sent = tokio::time::timeout(
+                    LAN_SCENE_LOOKUP_LIMIT,
+                    self.send_scene_over_lan(device, lan_dev, scene),
+                )
+                .await
+                .unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!(
+                        "the scene library took longer than {LAN_SCENE_LOOKUP_LIMIT:?}"
+                    ))
+                });
+                match sent {
+                    Ok(()) => {
+                        self.device_mut(&device.sku, &device.id)
+                            .await
+                            .set_active_scene(Some(scene));
+                        return Ok(());
+                    }
+                    Err(err) => {
+                        log::info!("Not over LAN: {err:#}; using the Platform API for {device}");
+                    }
+                }
+            }
+        }
+
         let avoid_platform_api = device.avoid_platform_api();
 
         if !avoid_platform_api {
@@ -2260,8 +2314,7 @@ impl State {
         }
 
         if let Some(lan_dev) = &device.lan_device {
-            log::info!("Using LAN API to set {device} to scene {scene}");
-            lan_dev.set_scene_by_name(scene).await?;
+            self.send_scene_over_lan(device, lan_dev, scene).await?;
 
             self.device_mut(&device.sku, &device.id)
                 .await
@@ -2391,6 +2444,65 @@ const MODE_CHANGE_SETTLE: Duration = Duration::from_secs(3);
 /// which is how the bridge sets scenes first. A library scene with this code
 /// is not named from a report: the light may be playing any scene.
 const PLATFORM_API_SCENE_CODE: u16 = 100;
+
+/// How long a scene that goes over LAN first may wait for the scene library
+/// before the Platform API takes over
+const LAN_SCENE_LOOKUP_LIMIT: Duration = Duration::from_secs(3);
+
+/// The library effect to send over LAN for a scene name offered in Home
+/// Assistant. A Platform API name stands for the library effect with its
+/// `paramId`, as in `index_scene_names_by_code`, so "Aurora-A" and
+/// "Aurora-B" reach their own variants. A Platform API name without one (a
+/// DIY scene, for instance) has no LAN form. With no Platform API data the
+/// library's own scene names are the ones offered. Codes 0 and 100 are not
+/// sent, as `index_scene_names_by_code` never names them; where the variant
+/// has one, the first sendable effect of its scene is used instead.
+fn lan_scene_effect<'a>(
+    library: &'a [LightEffectCategory],
+    platform_scenes: &[DeviceCapability],
+    name: &str,
+) -> Option<&'a LightEffectEntry> {
+    let sendable = |effect: &LightEffectEntry| {
+        effect.scene_code != 0 && effect.scene_code != PLATFORM_API_SCENE_CODE
+    };
+    let effects = || {
+        library
+            .iter()
+            .flat_map(|category| &category.scenes)
+            .flat_map(|scene| {
+                scene
+                    .light_effects
+                    .iter()
+                    .map(move |effect| (scene, effect))
+            })
+    };
+    let by_scene_name = |scene_name: &str| {
+        effects()
+            .find(|(scene, effect)| scene.scene_name == scene_name && sendable(effect))
+            .map(|(_, effect)| effect)
+    };
+    let option = platform_scenes
+        .iter()
+        .filter_map(|cap| match &cap.parameters {
+            Some(DeviceParameters::Enum { options }) => Some(options),
+            _ => None,
+        })
+        .flatten()
+        .find(|option| option.name == name);
+    match option {
+        Some(option) => {
+            let param_id = option.value.get("paramId").and_then(JsonValue::as_u64)?;
+            let (scene, effect) =
+                effects().find(|(_, effect)| u64::from(effect.scence_param_id) == param_id)?;
+            if sendable(effect) {
+                Some(effect)
+            } else {
+                by_scene_name(&scene.scene_name)
+            }
+        }
+        None => by_scene_name(name),
+    }
+}
 
 /// Maps the scene codes of Govee's scene library to the names in `categories`,
 /// which are the ones Home Assistant offers.
@@ -2574,6 +2686,54 @@ mod tests {
                 })
                 .collect(),
         }]
+    }
+
+    /// Over LAN, an offered name reaches the variant it stands for. The
+    /// codes and ids are an H2800's.
+    #[test]
+    fn lan_scenes_are_picked_by_the_platform_variant() {
+        let library = scene_library(&[
+            ("Neon City", &[(44189, 33305)]),
+            ("Aurora", &[(44199, 33315), (44257, 33373)]),
+            ("Sunrise", &[(44100, 0)]),
+            // The undoc list names a scene by its first effect, here one
+            // that cannot be sent
+            ("Late", &[(44400, 0), (44401, 33401)]),
+        ]);
+        let mut platform = platform_scene_options(&[
+            ("Late", 44400),
+            ("Neon City", 44189),
+            ("Aurora", 44199),
+            ("Aurora-A", 44199),
+            ("Aurora-B", 44257),
+            ("Sunrise", 44100),
+        ]);
+        // A DIY scene has no paramId, even with a library scene's name
+        platform.push(
+            serde_json::from_value(serde_json::json!({
+                "type": "devices.capabilities.dynamic_scene",
+                "instance": "diyScene",
+                "parameters": {"dataType": "ENUM", "options": [
+                    {"name": "Neon Town", "value": 7}
+                ]},
+            }))
+            .unwrap(),
+        );
+        let code = |platform: &[DeviceCapability], name| {
+            lan_scene_effect(&library, platform, name).map(|effect| effect.scene_code)
+        };
+
+        assert_eq!(code(&platform, "Neon City"), Some(33305));
+        assert_eq!(code(&platform, "Aurora"), Some(33315));
+        assert_eq!(code(&platform, "Aurora-A"), Some(33315));
+        assert_eq!(code(&platform, "Aurora-B"), Some(33373));
+        assert_eq!(code(&platform, "Sunrise"), None);
+        assert_eq!(code(&platform, "Late"), Some(33401));
+        assert_eq!(code(&platform, "Neon Town"), None);
+        assert_eq!(code(&platform, "No Such Scene"), None);
+        // With no Platform API data the library names stand
+        assert_eq!(code(&[], "Aurora"), Some(33315));
+        assert_eq!(code(&[], "Aurora-B"), None);
     }
 
     /// The codes and ids are an H2800's. Home Assistant offers the Platform
