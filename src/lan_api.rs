@@ -1,7 +1,7 @@
 use crate::ble::{Base64HexBytes, SegmentRgbLayout, SetSceneCode};
 use crate::opt_env_var;
 use crate::platform_api::from_json;
-use crate::undoc_api::GoveeUndocumentedApi;
+use crate::undoc_api::LightEffectEntry;
 use anyhow::Context;
 use if_addrs::IfAddr;
 use serde::{Deserialize, Serialize};
@@ -652,31 +652,27 @@ impl LanDevice {
         .await
     }
 
-    pub async fn set_scene_by_name(&self, scene_name: &str) -> anyhow::Result<()> {
-        for category in GoveeUndocumentedApi::get_scenes_for_device(&self.sku).await? {
-            for scene in category.scenes {
-                for effect in scene.light_effects {
-                    if scene.scene_name == scene_name && effect.scene_code != 0 {
-                        let encoded = Base64HexBytes::encode_for_sku(
-                            "Generic:Light",
-                            &SetSceneCode::new(
-                                effect.scene_code,
-                                effect.scence_param,
-                                self.sku.clone(),
-                            ),
-                        )?
-                        .base64();
-                        log::info!(
-                            "sending scene packet {encoded:x?} for {scene_name}, code {}",
-                            effect.scene_code
-                        );
-                        return self.send_real(encoded).await;
-                    }
-                }
-            }
-        }
-
-        anyhow::bail!("unable to set scene {scene_name} for {}", self.device);
+    /// Sends one effect of the scene library, as `State` has picked it for
+    /// the scene name `scene_name`
+    pub async fn set_scene_effect(
+        &self,
+        scene_name: &str,
+        effect: &LightEffectEntry,
+    ) -> anyhow::Result<()> {
+        let encoded = Base64HexBytes::encode_for_sku(
+            "Generic:Light",
+            &SetSceneCode::new(
+                effect.scene_code,
+                effect.scence_param.clone(),
+                self.sku.clone(),
+            ),
+        )?
+        .base64();
+        log::info!(
+            "sending scene packet {encoded:x?} for {scene_name}, code {}",
+            effect.scene_code
+        );
+        self.send_real(encoded).await
     }
 }
 
